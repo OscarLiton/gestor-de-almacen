@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Receptores - AMAZON RME</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="header">
+    <span class="header-left">AMAZON</span>
+    <span class="header-center">Gestor de Herramientas</span>
+    <span class="header-right">
+        RME
+        <button id="btnExportarReceptores" title="Exportar receptores a Excel" onclick="descargarExcelReceptores()" style="margin-left:12px;">
+            <span class="material-icons">download</span>
+        </button>
+    </span>
+</div>
+<div class="nav">
+    <a href="index.html">Panel</a>
+    <a href="inventario.html">Inventario</a>
+    <a href="receptores.html" class="active">Receptores</a>
+    <a href="asignar.html">Asignar herramientas</a>
+    <a href="backup.html">Respaldo</a>
+</div>
+<main>
+    <h2 style="color:var(--azul-amazon)">Receptores</h2>
+    <input type="text" id="buscadorReceptores" class="buscador" placeholder="Buscar...">
+    <form id="form-receptor" autocomplete="off" style="margin-bottom:10px;">
+        <input type="text" id="loginReceptor" placeholder="Login" required>
+        <input type="text" id="nombreReceptor" placeholder="Nombre" required>
+        <input type="text" id="apellidosReceptor" placeholder="Apellidos" required>
+        <input type="email" id="emailReceptor" placeholder="Email" required>
+        <input type="text" id="puestoReceptor" placeholder="Puesto" required>
+        <button type="submit" id="btnGuardarReceptor"><span class="material-icons">person_add</span> Añadir</button>
+        <button type="button" id="btnCancelarReceptor" style="display:none;"><span class="material-icons">close</span> Cancelar</button>
+    </form>
+    <table>
+        <thead>
+            <tr>
+                <th>Login</th><th>Nombre</th><th>Apellidos</th><th>Email</th><th>Puesto</th><th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="tabla-receptores"></tbody>
+    </table>
+</main>
+<div id="modalHerramientasReceptor" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+background:#fff; border-radius:12px; box-shadow:0 0 18px #0005; padding:28px 28px 18px 28px; z-index:9999; min-width:350px; max-width:90vw; max-height:80vh; overflow:auto;">
+    <button onclick="cerrarModalHerramientasReceptor()" style="position:absolute;top:8px;right:10px;font-size:1.3em;background:none;border:none;color:#232f3e;cursor:pointer;">&times;</button>
+    <h3>Herramientas asignadas a <span id="nombreReceptorDetalle"></span></h3>
+    <table style="width:100%;margin-bottom:8px;">
+        <thead>
+            <tr>
+                <th>Nombre</th><th>Cantidad</th>
+            </tr>
+        </thead>
+        <tbody id="tabla-herramientas-receptor"></tbody>
+    </table>
+</div>
+<script src="storage.js"></script>
+<script>
+function getReceptores() { return getStorage("almacen_receptores", []); }
+function getAsignaciones() { return getStorage("asignaciones_herramientas", []); }
+
+function renderReceptores(filtro = "") {
+    const receptores = getReceptores();
+    const tbody = document.getElementById('tabla-receptores');
+    tbody.innerHTML = '';
+    const f = filtro.toLowerCase();
+    receptores.forEach((rec, idx) => {
+        if (
+            f && !(
+                (rec.login||"").toLowerCase().includes(f) ||
+                (rec.nombre||"").toLowerCase().includes(f) ||
+                (rec.apellidos||"").toLowerCase().includes(f) ||
+                (rec.email||"").toLowerCase().includes(f) ||
+                (rec.puesto||"").toLowerCase().includes(f)
+            )) return;
+        const tr = document.createElement('tr');
+        if(rec.eliminado) tr.classList.add('eliminado');
+        tr.ondblclick = () => mostrarHerramientasDeReceptor(idx);
+        let acciones = '';
+        if(!rec.eliminado){
+            acciones = `
+                <button onclick="event.stopPropagation();editarReceptor(${idx})" title="Editar"><span class="material-icons">edit</span></button>
+                <button onclick="event.stopPropagation();eliminarReceptor(${idx})" title="Eliminar"><span class="material-icons">delete</span></button>
+            `;
+        } else {
+            acciones = `
+                <button onclick="event.stopPropagation();restaurarReceptor(${idx})" title="Restaurar"><span class="material-icons">restore</span></button>
+                <button onclick="event.stopPropagation();eliminarReceptorParaSiempre(${idx})" title="Eliminar para siempre"><span class="material-icons">delete_forever</span></button>
+            `;
+        }
+        tr.innerHTML = `
+            <td>${rec.login}</td>
+            <td>${rec.nombre}</td>
+            <td>${rec.apellidos}</td>
+            <td>${rec.email}</td>
+            <td>${rec.puesto}</td>
+            <td>${acciones}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+document.getElementById('buscadorReceptores').addEventListener('input', function(){
+    renderReceptores(this.value);
+});
+renderReceptores();
+
+let editandoReceptor = null;
+document.getElementById('form-receptor').onsubmit = function(e){
+    e.preventDefault();
+    let receptores = getReceptores();
+    const login = document.getElementById('loginReceptor').value.trim();
+    const nombre = document.getElementById('nombreReceptor').value.trim();
+    const apellidos = document.getElementById('apellidosReceptor').value.trim();
+    const email = document.getElementById('emailReceptor').value.trim();
+    const puesto = document.getElementById('puestoReceptor').value.trim();
+    if(editandoReceptor !== null){
+        receptores[editandoReceptor] = { ...receptores[editandoReceptor], login, nombre, apellidos, email, puesto, eliminado: false };
+        editandoReceptor = null;
+        document.getElementById('btnCancelarReceptor').style.display = "none";
+    } else {
+        receptores.push({ login, nombre, apellidos, email, puesto, eliminado: false });
+    }
+    setStorage("almacen_receptores", receptores);
+    this.reset();
+    renderReceptores(document.getElementById('buscadorReceptores').value);
+};
+window.editarReceptor = function(idx) {
+    let receptores = getReceptores();
+    let r = receptores[idx];
+    document.getElementById('loginReceptor').value = r.login;
+    document.getElementById('nombreReceptor').value = r.nombre;
+    document.getElementById('apellidosReceptor').value = r.apellidos;
+    document.getElementById('emailReceptor').value = r.email;
+    document.getElementById('puestoReceptor').value = r.puesto;
+    editandoReceptor = idx;
+    document.getElementById('btnCancelarReceptor').style.display = "";
+};
+document.getElementById('btnCancelarReceptor').onclick = function(){
+    editandoReceptor = null;
+    document.getElementById('form-receptor').reset();
+    this.style.display = "none";
+};
+window.restaurarReceptor = function(idx) {
+    let recs = getReceptores();
+    recs[idx].eliminado = false;
+    setStorage("almacen_receptores", recs);
+    renderReceptores(document.getElementById('buscadorReceptores').value);
+};
+window.eliminarReceptor = function(idx) {
+    let recs = getReceptores();
+    let rec = recs[idx];
+    if (!confirm('¿Eliminar a "' + rec.nombre + '"?')) return;
+    recs[idx].eliminado = true;
+    setStorage("almacen_receptores", recs);
+    quitarAsignacionesDeReceptor(rec.login);
+    renderReceptores(document.getElementById('buscadorReceptores').value);
+};
+window.eliminarReceptorParaSiempre = function(idx) {
+    let recs = getReceptores();
+    let rec = recs[idx];
+    if (!confirm('¿Eliminar para siempre a "' + rec.nombre + '"? Esta acción es irreversible.')) return;
+    quitarAsignacionesDeReceptor(rec.login);
+    recs.splice(idx,1);
+    setStorage("almacen_receptores", recs);
+    renderReceptores(document.getElementById('buscadorReceptores').value);
+};
+function mostrarHerramientasDeReceptor(idx) {
+    const receptores = getReceptores();
+    const rec = receptores[idx];
+    document.getElementById('nombreReceptorDetalle').textContent = rec.login;
+    const asignaciones = getAsignaciones().filter(a => a.receptorLogin === rec.login);
+    const tbody = document.getElementById('tabla-herramientas-receptor');
+    tbody.innerHTML = '';
+    if (!asignaciones.length) {
+        tbody.innerHTML = '<tr><td colspan="2">No tiene herramientas asignadas.</td></tr>';
+    } else {
+        for(const a of asignaciones){
+            tbody.innerHTML += `<tr>
+                <td>${a.herramienta}</td>
+                <td>${a.cantidad}</td>
+            </tr>`;
+        }
+    }
+    document.getElementById('modalHerramientasReceptor').style.display = '';
+}
+function cerrarModalHerramientasReceptor() {
+    document.getElementById('modalHerramientasReceptor').style.display = 'none';
+}
+
+// Exportar Receptores a Excel
+function descargarExcelReceptores() {
+    const receptores = getReceptores();
+    if (!receptores.length) return alert('No hay receptores');
+    const ws_data = [['Login', 'Nombre', 'Apellidos', 'Email', 'Puesto']];
+    receptores.forEach(r => {
+        if (!r.eliminado) {
+            ws_data.push([r.login, r.nombre, r.apellidos, r.email, r.puesto]);
+        }
+    });
+    const ws = XLSX.utils.aoa_to_sheet(ws_data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Receptores");
+    XLSX.writeFile(wb, "receptores.xlsx");
+}
+</script>
+</body>
+</html>

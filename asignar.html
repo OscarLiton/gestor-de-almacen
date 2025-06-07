@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Asignar/Devolver Herramientas - AMAZON RME</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+    .tabla-seccion { margin-bottom:36px; }
+    .tabla-seccion h3 { margin-bottom:12px; margin-top:30px;}
+    .asignar-celda input[type="number"] { width:70px; }
+    .acciones-celda button { margin-right: 4px;}
+    .export-btns { text-align:right; margin-bottom:18px;}
+    @media (max-width: 700px) {
+        .tabla-seccion { padding:0; }
+        main { padding: 10px 2vw;}
+    }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="header">
+    <span class="header-left">AMAZON</span>
+    <span class="header-center">Gestor de Herramientas</span>
+    <span class="header-right">
+        RME
+        <button id="btnRespaldo" title="Respaldo" onclick="location.href='backup.html'" style="margin-left:12px;">
+            <span class="material-icons">cloud_download</span>
+        </button>
+        <button id="btnExportar" title="Exportar asignaciones a Excel" onclick="descargarExcelAsignados()" style="margin-left:4px;">
+            <span class="material-icons">download</span>
+        </button>
+    </span>
+</div>
+<div class="nav">
+    <a href="index.html">Panel</a>
+    <a href="inventario.html">Inventario</a>
+    <a href="receptores.html">Receptores</a>
+    <a href="asignar.html" class="active">Asignar herramientas</a>
+    <a href="backup.html">Respaldo</a>
+</div>
+<main>
+    <h2 style="color:var(--azul-amazon);margin-bottom:20px;">Asignar y Devolver Herramientas</h2>
+    <label for="receptorAsignadoSelect"><b>Selecciona un receptor:</b></label>
+    <select id="receptorAsignadoSelect" style="margin-bottom:18px;"></select>
+    <div class="tabla-seccion">
+        <h3 style="color:var(--azul-amazon)">Herramientas disponibles para asignar</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Herramienta</th>
+                    <th>Marca</th>
+                    <th>Tipo</th>
+                    <th>Stock total</th>
+                    <th>Stock disponible</th>
+                    <th>Total asignadas</th>
+                    <th style="width:110px;">Cantidad a asignar</th>
+                    <th>Acción</th>
+                </tr>
+            </thead>
+            <tbody id="tabla-disponibles"></tbody>
+        </table>
+    </div>
+    <div class="tabla-seccion">
+        <h3 style="color:var(--azul-amazon)">Herramientas asignadas a receptor</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Herramienta</th>
+                    <th>Cantidad</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody id="tabla-asignadas"></tbody>
+        </table>
+    </div>
+</main>
+<script src="storage.js"></script>
+<script>
+function getReceptores() { return getStorage("almacen_receptores", []); }
+function getInventario() { return getStorage("almacen_inventario", []); }
+function getAsignaciones() { return getStorage("asignaciones_herramientas", []); }
+
+// Refresca el select de receptores activos (no eliminados)
+function updateReceptorSelect() {
+    const receptores = getReceptores().filter(r => !r.eliminado);
+    const receptorAsignadoSelect = document.getElementById('receptorAsignadoSelect');
+    receptorAsignadoSelect.innerHTML = '<option value="">Selecciona receptor</option>';
+    // Si no hay receptores, muestra opción deshabilitada
+    if (receptores.length === 0) {
+        receptorAsignadoSelect.innerHTML += '<option disabled>(No hay receptores)</option>';
+    } else {
+        receptorAsignadoSelect.innerHTML += receptores.map(r => 
+            `<option value="${r.login}">${r.login} - ${r.nombre}</option>`
+        ).join('');
+    }
+}
+updateReceptorSelect();
+document.getElementById('receptorAsignadoSelect').addEventListener('change', renderTablas);
+
+function renderTablas() {
+    renderTablaDisponibles();
+    renderTablaAsignadas();
+}
+
+function renderTablaDisponibles() {
+    const receptorLogin = document.getElementById('receptorAsignadoSelect').value;
+    const tbody = document.getElementById('tabla-disponibles');
+    tbody.innerHTML = '';
+    if(!receptorLogin) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:#999;text-align:center;">Selecciona un receptor para ver y asignar herramientas.</td></tr>`;
+        return;
+    }
+    let inventario = getInventario().filter(p=>!p.eliminado);
+    let asignaciones = getAsignaciones();
+    if(!inventario.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:#999;text-align:center;">No hay herramientas registradas.</td></tr>`;
+        return;
+    }
+    inventario.forEach((herramienta, idx) => {
+        const inputId = `cant_asig_${idx}`;
+        const totalAsignadas = asignaciones.filter(a=>a.herramienta===herramienta.nombre)
+            .reduce((acum, a)=>acum+a.cantidad, 0);
+        tbody.innerHTML += `
+            <tr>
+                <td>${herramienta.nombre}</td>
+                <td>${herramienta.marca}</td>
+                <td>${herramienta.tipo}</td>
+                <td>${herramienta.stock + totalAsignadas}</td>
+                <td>${herramienta.stock}</td>
+                <td>${totalAsignadas}</td>
+                <td class="asignar-celda">
+                    <input type="number" id="${inputId}" value="1" min="1" max="${herramienta.stock}">
+                </td>
+                <td class="acciones-celda">
+                    <button onclick="asignarHerramienta('${herramienta.nombre.replace(/'/g,"\\'")}',${herramienta.stock},'${inputId}')">
+                        <span class="material-icons">add</span> Asignar
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+}
+
+function asignarHerramienta(nombre, maxStock, inputId) {
+    const receptorLogin = document.getElementById('receptorAsignadoSelect').value;
+    if(!receptorLogin) return alert('Seleccione un receptor');
+    const cantidad = parseInt(document.getElementById(inputId).value, 10);
+    if(isNaN(cantidad) || cantidad < 1 || cantidad > maxStock) {
+        alert('Cantidad inválida');
+        return;
+    }
+    let asignaciones = getAsignaciones();
+    let inv = getInventario();
+    let herramientaObj = inv.find(p=>p.nombre===nombre);
+    if(!herramientaObj || herramientaObj.stock < cantidad){
+        alert("Stock insuficiente");
+        return;
+    }
+    let exist = asignaciones.find(a=>a.receptorLogin===receptorLogin && a.herramienta===nombre);
+    if(exist) exist.cantidad += cantidad;
+    else asignaciones.push({receptorLogin,herramienta:nombre,cantidad});
+    herramientaObj.stock -= cantidad;
+    setStorage("asignaciones_herramientas", asignaciones);
+    setStorage("almacen_inventario", inv);
+    renderTablas();
+}
+
+function renderTablaAsignadas() {
+    const receptorLogin = document.getElementById('receptorAsignadoSelect').value;
+    const tbody = document.getElementById('tabla-asignadas');
+    tbody.innerHTML = '';
+    if(!receptorLogin) {
+        tbody.innerHTML = `<tr><td colspan="3" style="color:#999;text-align:center;">Selecciona un receptor arriba.</td></tr>`;
+        return;
+    }
+    let asignaciones = getAsignaciones().filter(a=>a.receptorLogin===receptorLogin);
+    if(!asignaciones.length){
+        tbody.innerHTML = '<tr><td colspan="3" style="color:#999;text-align:center;">No tiene herramientas asignadas.</td></tr>';
+        return;
+    }
+    asignaciones.forEach((a, idx) => {
+        tbody.innerHTML += `<tr>
+            <td>${a.herramienta}</td>
+            <td>${a.cantidad}</td>
+            <td class="acciones-celda">
+                <button onclick="devolver(${idx})" title="Devolver"><span class="material-icons">undo</span></button>
+                <button onclick="eliminarAsignacion(${idx})" title="Eliminar asignación"><span class="material-icons">delete</span></button>
+            </td>
+        </tr>`;
+    });
+}
+
+function devolver(idx){
+    const receptorLogin = document.getElementById('receptorAsignadoSelect').value;
+    let asignaciones = getAsignaciones().filter(a=>a.receptorLogin===receptorLogin);
+    let a = asignaciones[idx];
+    let cantidadDevolver = prompt("¿Cuántas devolver?", a.cantidad);
+    cantidadDevolver = parseInt(cantidadDevolver,10);
+    if(isNaN(cantidadDevolver)||cantidadDevolver<1||cantidadDevolver>a.cantidad) return alert("Cantidad inválida");
+    a.cantidad -= cantidadDevolver;
+    let inv = getInventario();
+    let herramientaObj = inv.find(p=>p.nombre===a.herramienta);
+    if(herramientaObj) herramientaObj.stock += cantidadDevolver;
+    if(a.cantidad<=0){
+        let todas = getAsignaciones().filter(x=>!(x.receptorLogin===receptorLogin&&x.herramienta===a.herramienta));
+        setStorage("asignaciones_herramientas", todas);
+    } else {
+        let todas = getAsignaciones();
+        let ref = todas.find(x=>x.receptorLogin===receptorLogin&&x.herramienta===a.herramienta);
+        ref.cantidad = a.cantidad;
+        setStorage("asignaciones_herramientas", todas);
+    }
+    setStorage("almacen_inventario", inv);
+    renderTablas();
+}
+function eliminarAsignacion(idx){
+    const receptorLogin = document.getElementById('receptorAsignadoSelect').value;
+    let asignaciones = getAsignaciones().filter(a=>a.receptorLogin===receptorLogin);
+    let a = asignaciones[idx];
+    if(!confirm("¿Eliminar toda la asignación?")) return;
+    let inv = getInventario();
+    let herramientaObj = inv.find(p=>p.nombre===a.herramienta);
+    if(herramientaObj) herramientaObj.stock += a.cantidad;
+    let todas = getAsignaciones().filter(x=>!(x.receptorLogin===receptorLogin&&x.herramienta===a.herramienta));
+    setStorage("asignaciones_herramientas", todas);
+    setStorage("almacen_inventario", inv);
+    renderTablas();
+}
+
+function descargarExcelAsignados() {
+    const asignaciones = getAsignaciones();
+    if(!asignaciones.length) return alert('No hay asignaciones');
+    const ws_data = [['Receptor','Herramienta','Cantidad']];
+    asignaciones.forEach(a=>ws_data.push([a.receptorLogin,a.herramienta,a.cantidad]));
+    const ws = XLSX.utils.aoa_to_sheet(ws_data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Asignaciones");
+    XLSX.writeFile(wb, "asignaciones.xlsx");
+}
+
+// Refresca el select cada vez que se vuelve a la página (por si se agregan receptores en otra pestaña)
+window.addEventListener('focus', () => {
+    updateReceptorSelect();
+    renderTablas();
+});
+
+renderTablas();
+</script>
+</body>
+</html>

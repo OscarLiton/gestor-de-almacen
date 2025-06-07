@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Inventario - AMAZON RME</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="header">
+    <span class="header-left">AMAZON</span>
+    <span class="header-center">Gestor de Herramientas</span>
+    <span class="header-right">
+        RME
+        <button id="btnExportarInventario" title="Exportar inventario a Excel" onclick="descargarExcelInventario()" style="margin-left:12px;">
+            <span class="material-icons">download</span>
+        </button>
+    </span>
+</div>
+<div class="nav">
+    <a href="index.html">Panel</a>
+    <a href="inventario.html" class="active">Inventario</a>
+    <a href="receptores.html">Receptores</a>
+    <a href="asignar.html">Asignar herramientas</a>
+    <a href="backup.html">Respaldo</a>
+</div>
+<main>
+    <h2 style="color:var(--azul-amazon)">Inventario</h2>
+    <input type="text" id="buscadorInventario" class="buscador" placeholder="Buscar...">
+    <form id="form-producto" autocomplete="off" style="margin-bottom:10px;">
+        <input type="text" id="nombreProducto" placeholder="Nombre" required>
+        <input type="text" id="marcaProducto" placeholder="Marca" required>
+        <select id="tipoProducto" required>
+            <option value="">Tipo</option>
+            <option>Herramienta</option>
+            <option>Consumible</option>
+            <option>Repuesto</option>
+            <option>Otro</option>
+        </select>
+        <input type="number" id="stockProducto" placeholder="Stock" min="1" required>
+        <input type="file" id="fotoProducto" accept="image/*">
+        <img id="fotoVistaPrevia" style="display:none;width:44px;height:44px;object-fit:contain;border-radius:6px;border:1px solid #bbb;">
+        <button type="submit" id="btnGuardarProducto"><span class="material-icons">add</span> Añadir</button>
+        <button type="button" id="btnCancelarProducto" style="display:none;"><span class="material-icons">close</span> Cancelar</button>
+    </form>
+    <table>
+        <thead>
+            <tr>
+                <th>Foto</th><th>Nombre</th><th>Marca</th><th>Tipo</th><th>Stock</th><th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="tabla-inventario"></tbody>
+    </table>
+</main>
+<div id="modalReceptoresHerramienta" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+background:#fff; border-radius:12px; box-shadow:0 0 18px #0005; padding:28px 28px 18px 28px; z-index:9999; min-width:350px; max-width:90vw; max-height:80vh; overflow:auto;">
+    <button onclick="cerrarModalReceptoresHerramienta()" style="position:absolute;top:8px;right:10px;font-size:1.3em;background:none;border:none;color:#232f3e;cursor:pointer;">&times;</button>
+    <h3>Receptores con <span id="nombreHerramientaDetalle"></span> asignada</h3>
+    <table style="width:100%;margin-bottom:8px;">
+        <thead>
+            <tr>
+                <th>Login</th><th>Nombre</th><th>Cantidad</th>
+            </tr>
+        </thead>
+        <tbody id="tabla-receptores-herramienta"></tbody>
+    </table>
+</div>
+<script src="storage.js"></script>
+<script>
+function getInventario() { return getStorage("almacen_inventario", []); }
+function getReceptores() { return getStorage("almacen_receptores", []); }
+function getAsignaciones() { return getStorage("asignaciones_herramientas", []); }
+
+function renderInventario(filtro = "") {
+    const inventario = getInventario();
+    const tbody = document.getElementById('tabla-inventario');
+    tbody.innerHTML = '';
+    const f = filtro.toLowerCase();
+    inventario.forEach((prod, idx) => {
+        if (
+            f && !(
+                (prod.nombre||"").toLowerCase().includes(f) ||
+                (prod.marca||"").toLowerCase().includes(f) ||
+                (prod.tipo||"").toLowerCase().includes(f) ||
+                (String(prod.stock||"")).toLowerCase().includes(f)
+            )) return;
+        const tr = document.createElement('tr');
+        if(prod.eliminado) tr.classList.add('eliminado');
+        tr.ondblclick = () => mostrarReceptoresDeHerramienta(idx);
+        let acciones = '';
+        if(!prod.eliminado){
+            acciones = `
+                <button onclick="event.stopPropagation();editarProducto(${idx})" title="Editar"><span class="material-icons">edit</span></button>
+                <button onclick="event.stopPropagation();eliminarProducto(${idx})" title="Eliminar"><span class="material-icons">delete</span></button>
+            `;
+        } else {
+            acciones = `
+                <button onclick="event.stopPropagation();restaurarProducto(${idx})" style="background:#00a650;color:white;" title="Restaurar"><span class="material-icons">restore</span></button>
+                <button onclick="event.stopPropagation();eliminarProductoParaSiempre(${idx})" style="background:#b12704;color:white;" title="Eliminar para siempre"><span class="material-icons">delete_forever</span></button>
+            `;
+        }
+        tr.innerHTML = `
+            <td>${prod.foto ? `<img src="${prod.foto}" class="img-mini" style="width:36px;height:36px;object-fit:contain;border-radius:6px;">` : ''}</td>
+            <td>${prod.nombre}</td>
+            <td>${prod.marca}</td>
+            <td>${prod.tipo}</td>
+            <td>${prod.stock}</td>
+            <td>${acciones}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+document.getElementById('buscadorInventario').addEventListener('input', function(){
+    renderInventario(this.value);
+});
+renderInventario();
+
+let editandoProducto = null;
+let fotoTemporal = "";
+document.getElementById('form-producto').onsubmit = function(e){
+    e.preventDefault();
+    let inventario = getInventario();
+    const nombre = document.getElementById('nombreProducto').value.trim();
+    const marca = document.getElementById('marcaProducto').value.trim();
+    const tipo = document.getElementById('tipoProducto').value;
+    const stock = parseInt(document.getElementById('stockProducto').value,10);
+    let foto = fotoTemporal;
+    if(editandoProducto !== null){
+        let old = inventario[editandoProducto];
+        inventario[editandoProducto] = { ...old, nombre, marca, tipo, stock, foto: foto || old.foto, eliminado: false };
+        editandoProducto = null;
+        fotoTemporal = "";
+        document.getElementById('btnCancelarProducto').style.display = "none";
+    } else {
+        inventario.push({ nombre, marca, tipo, stock, foto, eliminado: false });
+        fotoTemporal = "";
+    }
+    setStorage("almacen_inventario", inventario);
+    document.getElementById('fotoVistaPrevia').style.display = "none";
+    this.reset();
+    renderInventario(document.getElementById('buscadorInventario').value);
+};
+document.getElementById('fotoProducto').onchange = function(e){
+    const file = this.files[0];
+    if(file){
+        const reader = new FileReader();
+        reader.onload = function(evt){
+            fotoTemporal = evt.target.result;
+            document.getElementById('fotoVistaPrevia').src = fotoTemporal;
+            document.getElementById('fotoVistaPrevia').style.display = "";
+        };
+        reader.readAsDataURL(file);
+    }
+};
+window.editarProducto = function(idx) {
+    let inventario = getInventario();
+    let p = inventario[idx];
+    document.getElementById('nombreProducto').value = p.nombre;
+    document.getElementById('marcaProducto').value = p.marca;
+    document.getElementById('tipoProducto').value = p.tipo;
+    document.getElementById('stockProducto').value = p.stock;
+    if(p.foto){
+        document.getElementById('fotoVistaPrevia').src = p.foto;
+        document.getElementById('fotoVistaPrevia').style.display = "";
+    } else {
+        document.getElementById('fotoVistaPrevia').style.display = "none";
+    }
+    editandoProducto = idx;
+    document.getElementById('btnCancelarProducto').style.display = "";
+};
+document.getElementById('btnCancelarProducto').onclick = function(){
+    editandoProducto = null;
+    fotoTemporal = "";
+    document.getElementById('form-producto').reset();
+    document.getElementById('fotoVistaPrevia').style.display = "none";
+    this.style.display = "none";
+};
+window.restaurarProducto = function(idx) {
+    let inventario = getInventario();
+    inventario[idx].eliminado = false;
+    setStorage("almacen_inventario", inventario);
+    renderInventario(document.getElementById('buscadorInventario').value);
+};
+window.eliminarProducto = function(idx) {
+    let inventario = getInventario();
+    let prod = inventario[idx];
+    if (!confirm('¿Eliminar "' + prod.nombre + '"?')) return;
+    inventario[idx].eliminado = true;
+    setStorage("almacen_inventario", inventario);
+    quitarAsignacionesDeHerramienta(prod.nombre);
+    renderInventario(document.getElementById('buscadorInventario').value);
+};
+window.eliminarProductoParaSiempre = function(idx) {
+    let inventario = getInventario();
+    let prod = inventario[idx];
+    if (!confirm('¿Eliminar para siempre "' + prod.nombre + '"? Esta acción es irreversible.')) return;
+    inventario.splice(idx,1);
+    setStorage("almacen_inventario", inventario);
+    quitarAsignacionesDeHerramienta(prod.nombre);
+    renderInventario(document.getElementById('buscadorInventario').value);
+};
+// MODAL receptores de herramienta
+function mostrarReceptoresDeHerramienta(idx) {
+    const inventario = getInventario();
+    const herramienta = inventario[idx];
+    document.getElementById('nombreHerramientaDetalle').textContent = herramienta.nombre;
+    const asignaciones = getAsignaciones().filter(a => a.herramienta === herramienta.nombre);
+    const receptores = getReceptores();
+    const tbody = document.getElementById('tabla-receptores-herramienta');
+    tbody.innerHTML = '';
+    if (!asignaciones.length) {
+        tbody.innerHTML = '<tr><td colspan="3">Nadie tiene esta herramienta asignada.</td></tr>';
+    } else {
+        for(const a of asignaciones){
+            const rec = receptores.find(r=>r.login === a.receptorLogin) || {};
+            tbody.innerHTML += `<tr>
+                <td>${rec.login||""}</td>
+                <td>${rec.nombre||""}</td>
+                <td>${a.cantidad}</td>
+            </tr>`;
+        }
+    }
+    document.getElementById('modalReceptoresHerramienta').style.display = '';
+}
+function cerrarModalReceptoresHerramienta() {
+    document.getElementById('modalReceptoresHerramienta').style.display = 'none';
+}
+
+// Exportar Inventario a Excel
+function descargarExcelInventario() {
+    const inventario = getInventario();
+    if (!inventario.length) return alert('No hay productos en el inventario');
+    const ws_data = [['Nombre', 'Marca', 'Tipo', 'Stock']];
+    inventario.forEach(p => {
+        if (!p.eliminado) {
+            ws_data.push([p.nombre, p.marca, p.tipo, p.stock]);
+        }
+    });
+    const ws = XLSX.utils.aoa_to_sheet(ws_data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Inventario");
+    XLSX.writeFile(wb, "inventario.xlsx");
+}
+</script>
+</body>
+</html>

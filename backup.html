@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Respaldo - AMAZON RME</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+</head>
+<body>
+<div class="header">
+    <span class="header-left">AMAZON</span>
+    <span class="header-center">Gestor de Herramientas</span>
+    <span class="header-right">RME</span>
+</div>
+<div class="nav">
+    <a href="index.html">Panel</a>
+    <a href="inventario.html">Inventario</a>
+    <a href="receptores.html">Receptores</a>
+    <a href="asignar.html">Asignar herramientas</a>
+    <a href="backup.html" class="active">Respaldo</a>
+</div>
+<main>
+    <h2 style="color:var(--azul-amazon)">Respaldo y restauración</h2>
+    <button onclick="descargarRespaldo()" style="margin-bottom:20px;"><span class="material-icons">cloud_download</span> Descargar respaldo</button>
+    <br>
+    <label for="archivoRespaldo" style="margin-top:10px;display:inline-block;">Restaurar desde archivo:</label>
+    <input type="file" id="archivoRespaldo" accept=".json">
+    <button onclick="restaurarRespaldo()"><span class="material-icons">cloud_upload</span> Restaurar</button>
+    <hr style="margin:28px 0;">
+    <button onclick="borrarTodo()" style="background:#b12704;color:#fff;"><span class="material-icons">delete_forever</span> Borrar todo (precaución)</button>
+</main>
+<script src="storage.js"></script>
+<script>
+function descargarRespaldo() {
+    const datos = {
+        almacen_inventario: getStorage("almacen_inventario", []),
+        almacen_receptores: getStorage("almacen_receptores", []),
+        asignaciones_herramientas: getStorage("asignaciones_herramientas", [])
+    };
+    const blob = new Blob([JSON.stringify(datos, null, 2)], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "respaldo_amazon_rme.json";
+    a.click();
+}
+function restaurarRespaldo() {
+    const input = document.getElementById("archivoRespaldo");
+    if(!input.files.length) return alert("Seleccione un archivo de respaldo primero.");
+    const file = input.files[0];
+    const reader = new FileReader();
+    reader.onload = function(e){
+        try {
+            const datos = JSON.parse(e.target.result);
+            if(!datos || typeof datos!=="object") throw "Formato inválido";
+            if(datos.almacen_inventario) setStorage("almacen_inventario", datos.almacen_inventario);
+            if(datos.almacen_receptores) setStorage("almacen_receptores", datos.almacen_receptores);
+            if(datos.asignaciones_herramientas) setStorage("asignaciones_herramientas", datos.asignaciones_herramientas);
+            alert("¡Restauración exitosa!");
+        } catch(err) {
+            alert("Respaldo inválido o corrupto.");
+        }
+        input.value = "";
+    };
+    reader.readAsText(file);
+}
+function borrarTodo() {
+    if(!confirm("¿Seguro que deseas borrar todos los datos? Esta acción es irreversible.")) return;
+    setStorage("almacen_inventario", []);
+    setStorage("almacen_receptores", []);
+    setStorage("asignaciones_herramientas", []);
+    alert("Datos borrados.");
+}
+</script>
+</body>
+</html>

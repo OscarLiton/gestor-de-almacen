@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Panel - AMAZON RME</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+    .dashboard-card {
+        min-width: 160px;
+        background: #f3f6fa;
+        border-radius: 11px;
+        box-shadow: 0 0 10px #0001;
+        padding: 24px 17px 18px 17px;
+        text-align: center;
+        font-size: 1.17em;
+        margin-bottom: 10px;
+        border: 1px solid #eee;
+    }
+    </style>
+</head>
+<body>
+<div class="header">
+    <span class="header-left">AMAZON</span>
+    <span class="header-center">Gestor de Herramientas</span>
+    <span class="header-right">
+        RME
+        <button id="btnRespaldo" title="Respaldo" onclick="location.href='backup.html'" style="margin-left:12px;">
+            <span class="material-icons">cloud_download</span>
+        </button>
+        <button id="btnExportar" title="Exportar asignaciones a Excel" onclick="descargarExcelAsignados()" style="margin-left:4px;">
+            <span class="material-icons">download</span>
+        </button>
+    </span>
+</div>
+<div class="nav">
+    <a href="index.html" class="active">Panel</a>
+    <a href="inventario.html">Inventario</a>
+    <a href="receptores.html">Receptores</a>
+    <a href="asignar.html">Asignar herramientas</a>
+    <a href="backup.html">Respaldo</a>
+</div>
+<main>
+    <h2 style="color:var(--azul-amazon);margin-top:32px;">Dashboard</h2>
+    <div style="display:flex;gap:22px;flex-wrap:wrap;justify-content:center;margin:32px 0;">
+        <div class="dashboard-card">
+            <span class="material-icons" style="font-size:2.3em;color:var(--amarillo-amazon);">people</span><br>
+            <b id="dashReceptores">—</b><br>Receptores
+        </div>
+        <div class="dashboard-card">
+            <span class="material-icons" style="font-size:2.3em;color:var(--amarillo-amazon);">construction</span><br>
+            <b id="dashHerramientas">—</b><br>Herramientas diferentes
+        </div>
+        <div class="dashboard-card">
+            <span class="material-icons" style="font-size:2.3em;color:var(--amarillo-amazon);">assignment_turned_in</span><br>
+            <b id="dashTotalAsignadas">—</b><br>Total asignaciones
+        </div>
+        <div class="dashboard-card">
+            <span class="material-icons" style="font-size:2.3em;color:var(--amarillo-amazon);">inventory_2</span><br>
+            <b id="dashStockTotal">—</b><br>Stock total
+        </div>
+    </div>
+    <div style="margin-top:48px;color:#777;text-align:center;">
+        <small>&copy; 2025 Amazon RME. Todos los derechos reservados.</small>
+    </div>
+</main>
+<script src="storage.js"></script>
+<script>
+function getReceptores() { return getStorage("almacen_receptores", []); }
+function getInventario() { return getStorage("almacen_inventario", []); }
+function getAsignaciones() { return getStorage("asignaciones_herramientas", []); }
+
+function refrescarDashboard(){
+    let receptores = getReceptores().filter(r=>!r.eliminado).length;
+    let herramientas = getInventario().filter(h=>!h.eliminado).length;
+    let asignaciones = getAsignaciones();
+    let totalAsignadas = asignaciones.reduce((acum, a)=>acum+a.cantidad,0);
+    let stockTotal = getInventario().filter(h=>!h.eliminado).reduce((acum,h)=>acum+h.stock,0) + totalAsignadas;
+    document.getElementById('dashReceptores').textContent = receptores;
+    document.getElementById('dashHerramientas').textContent = herramientas;
+    document.getElementById('dashTotalAsignadas').textContent = totalAsignadas;
+    document.getElementById('dashStockTotal').textContent = stockTotal;
+}
+refrescarDashboard();
+
+function descargarExcelAsignados() {
+    const asignaciones = getAsignaciones();
+    if(!asignaciones.length) return alert('No hay asignaciones');
+    const ws_data = [['Receptor','Herramienta','Cantidad']];
+    asignaciones.forEach(a=>ws_data.push([a.receptorLogin,a.herramienta,a.cantidad]));
+    const ws = XLSX.utils.aoa_to_sheet(ws_data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Asignaciones");
+    XLSX.writeFile(wb, "asignaciones.xlsx");
+}
+</script>
+</body>
+</html>
